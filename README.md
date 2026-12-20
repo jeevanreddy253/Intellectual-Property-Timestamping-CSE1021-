@@ -1,4 +1,4 @@
-# Intellectual-Property-Timestamping-CSE1021-
+# Intellectual-Property-Timestamping-CSE1021
 Timestamp ideas, datasets or code on-chain as proof of prior art
 
 # Intellectual Property Timestamping DApp (CSE1021)
