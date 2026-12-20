@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IP Timestamping DApp</title>
+  <script src="https://cdn.jsdelivr.net/npm/ethers@6.13.4/dist/ethers.umd.min.js"></script>
+  <style>
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      max-width: 600px;
+      margin: 40px auto;
+      padding: 0 16px;
+      background: #f8fafc;
+      color: #0f172a;
+    }
+    h1 { font-size: 1.5rem; margin-bottom: 4px; }
+    p.subtitle { color: #475569; font-size: 0.9rem; margin-top: 0; }
+    .card {
+      background: #fff;
+      border: 1px solid #e2e8f0;
+      border-radius: 10px;
+      padding: 20px;
+      margin-top: 16px;
+      box-shadow: 0 1px 2px rgba(0,0,0,0.04);
+    }
+    label { display: block; font-weight: 600; font-size: 0.85rem; margin: 12px 0 6px; }
+    input[type="text"], input[type="file"] {
+      width: 100%;
+      padding: 9px 10px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      box-sizing: border-box;
+      font-size: 0.9rem;
+    }
+    button {
+      margin-top: 12px;
+      padding: 10px 16px;
+      border: none;
+      border-radius: 6px;
+      background: #2563eb;
+      color: #fff;
+      font-weight: 600;
+      cursor: pointer;
+      width: 100%;
+      font-size: 0.95rem;
+    }
+    button:hover { background: #1d4ed8; }
+    button.secondary { background: #0f172a; }
+    button.secondary:hover { background: #334155; }
+    .hash-box {
+      margin-top: 10px;
+      padding: 10px;
+      background: #f1f5f9;
+      border-radius: 6px;
+      font-family: monospace;
+      font-size: 0.8rem;
+      word-break: break-all;
+      color: #334155;
+    }
+    .status {
+      margin-top: 12px;
+      padding: 10px;
+      border-radius: 6px;
+      font-size: 0.85rem;
+      display: none;
+    }
+    .status.ok { display: block; background: #dcfce7; color: #166534; }
+    .status.err { display: block; background: #fee2e2; color: #991b1b; }
+    .status.info { display: block; background: #e0f2fe; color: #075985; }
+  </style>
+</head>
+<body>
+
+  <h1>IP Timestamping DApp</h1>
+  <p class="subtitle">Proof of prior art on Ethereum — CSE1021 Topic #8</p>
+
+  <!-- Wallet Connection -->
+  <div class="card">
+    <button id="connectBtn" onclick="connectWallet()">Connect MetaMask</button>
+    <div id="walletInfo" class="hash-box" style="display:none;"></div>
+  </div>
+
+  <!-- File Selection & Auto-Hash -->
+  <div class="card">
+    <label for="fileInput">1. Choose a file to hash (computed locally, never uploaded)</label>
+    <input type="file" id="fileInput" onchange="hashFile()" />
+    <div id="hashDisplay" class="hash-box" style="display:none;"></div>
+  </div>
+
+  <!-- Register IP -->
+  <div class="card">
+    <label for="titleInput">2. Register IP on Blockchain</label>
+    <input type="text" id="titleInput" placeholder="Work title (e.g., My App Architecture v1)" />
+    <button onclick="registerIP()">Register File Hash</button>
+    <div id="regStatus" class="status"></div>
+  </div>
+
+  <!-- Verify IP -->
+  <div class="card">
+    <label>3. Verify IP on Blockchain</label>
+    <button class="secondary" onclick="verifyIP()">Verify Current File Hash</button>
+    <div id="verStatus" class="status"></div>
+  </div>
+
+  <script>
+    const CONTRACT_ADDRESS = "YOUR_CONTRACT_ADDRESS_HERE";
+    const CONTRACT_ABI = [
+      "function registerIP(bytes32 _docHash, string memory _title) public",
+      "function verifyIP(bytes32 _docHash) public view returns (address owner, uint256 timestamp, string memory title, bool exists)"
+    ];
+
+    let provider, signer, contract, currentHash = "";
+    function showStatus(id, msg, type = "info") {
+      const el = document.getElementById(id);
+      el.className = "status " + type;
+      el.innerHTML = msg;
+    }
+
+    async function connectWallet() {
+      if (!window.ethereum) {
+        alert("MetaMask not detected. Please install the MetaMask extension.");
+        return;
+      }
+      try {
+        provider = new ethers.BrowserProvider(window.ethereum);
+        await provider.send("eth_requestAccounts", []);
+        signer = await provider.getSigner();
+        const addr = await signer.getAddress();
+        const net = await provider.getNetwork();
+        contract = new ethers.Contract(CONTRACT_ADDRESS, CONTRACT_ABI, signer);
+        document.getElementById("connectBtn").innerText = "Connected";
+        const info = document.getElementById("walletInfo");
+        info.style.display = "block";
+        info.innerText = `Address: ${addr}\nNetwork: ${net.name} (Chain ID: ${net.chainId})`;
+      } catch (err) {
+        alert("Connection failed: " + err.message);
+      }
+    }
+
+    async function hashFile() {
+      const file = document.getElementById("fileInput").files[0];
+      if (!file) return;
+      const buffer = await file.arrayBuffer();
+      const hashBuffer = await crypto.subtle.digest("SHA-256", buffer);
+      const hashArray = Array.from(new Uint8Array(hashBuffer));
+      currentHash = "0x" + hashArray.map(b => b.toString(16).padStart(2, "0")).join("");
+      const box = document.getElementById("hashDisplay");
+      box.style.display = "block";
+      box.innerText = `SHA-256 Hash:\n${currentHash}`;
+    }
+
+    async function registerIP() {
+      if (!contract) return showStatus("regStatus", "Connect MetaMask first.", "err");
+      if (!currentHash) return showStatus("regStatus", "Select a file first.", "err");
+      const title = document.getElementById("titleInput").value.trim();
+      if (!title) return showStatus("regStatus", "Enter a title for your work.", "err");
+      try {
+        showStatus("regStatus", "Waiting for MetaMask confirmation...", "info");
+        const tx = await contract.registerIP(currentHash, title);
+        showStatus("regStatus", `Transaction sent! Waiting to mine...<br/>Hash: ${tx.hash}`, "info");
+        await tx.wait();
+        showStatus("regStatus", `Registered successfully!<br/>Tx: ${tx.hash}`, "ok");
+      } catch (err) {
+        const msg = err.reason || err.shortMessage || err.message;
+        showStatus("regStatus", "Error: " + msg, "err");
+      }
+    }
+
+    async function verifyIP() {
+      if (!contract) return showStatus("verStatus", "Connect MetaMask first.", "err");
+      if (!currentHash) return showStatus("verStatus", "Select a file first.", "err");
+      try {
+        showStatus("verStatus", "Checking blockchain...", "info");
+        const [owner, timestamp, title, exists] = await contract.verifyIP(currentHash);
+        if (!exists) {
+          showStatus("verStatus", "No record found for this file hash.", "err");
+          return;
+        }
+        const dateStr = new Date(Number(timestamp) * 1000).toLocaleString();
+        showStatus(
+          "verStatus",
+          `<strong>Verified Prior Art!</strong><br/>
+           <b>Title:</b> ${title}<br/>
+           <b>Owner:</b> ${owner}<br/>
+           <b>Registered On:</b> ${dateStr}`,
+          "ok"
+        );
+      } catch (err) {
+        const msg = err.reason || err.shortMessage || err.message;
+        showStatus("verStatus", "Error: " + msg, "err");
+      }
+    }
+  </script>
+</body>
+</html>
